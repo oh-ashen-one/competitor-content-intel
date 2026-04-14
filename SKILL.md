@@ -1,74 +1,49 @@
 ---
 name: competitor-content-intel
-description: Weekly competitor tracking + content pipeline. Scans YouTube and X for creators in your niche, finds the top trending topics, writes full video scripts in your voice, drafts one X article, creates tasks in Todoist, and posts a summary to Discord. One run, full job.
+description: "Weekly competitor tracking and content pipeline. Scans YouTube channels and X accounts for creators in a specified niche, identifies top trending topics from the last 7 days, writes video scripts matching the user's voice and style, drafts one long-form X article, creates Todoist tasks, and posts a summary to Discord. Use when the user wants to automate weekly competitor research, generate content ideas from trending topics, build a content calendar from competitor activity, or run a full content pipeline across YouTube, X, Notion, Todoist, and Discord."
 ---
 
-# Competitor Content Intel → Full Content Pipeline
+# Competitor Content Intel — Full Content Pipeline
 
-One run does everything: scrape competitors → identify trending topics → write video scripts in your voice → draft X article → create Todoist tasks → post Discord summary.
+Scrapes competitor YouTube channels and X accounts, identifies the top 3 trending topics from the last 7 days, writes 3 video scripts in the user's voice to Notion, drafts one long-form X article, creates Todoist tasks, and posts a Discord summary.
 
 ## Setup
 
-Before running, configure the following in your environment:
+Configure the following environment variables before running:
 
 ```bash
-# Required API keys (set in your .secrets/ directory or as env vars)
+# Required API keys (set in .secrets/ directory or as env vars)
 X_BEARER_TOKEN=           # Twitter/X API v2 bearer token (developer.twitter.com)
 NOTION_API_KEY=           # Notion integration token (notion.so/my-integrations)
 TODOIST_API_KEY=          # Todoist REST API token (todoist.com/app/settings/integrations)
 DISCORD_CHANNEL_ID=       # Discord channel ID to post summaries to
 NOTION_SCRIPTS_PARENT_ID= # Notion page ID where video scripts will be created
-NOTION_SWIPE_FILE_ID=     # Notion page ID containing your voice/style swipe files (optional)
+NOTION_SWIPE_FILE_ID=     # Notion page ID containing voice/style swipe files (optional)
 TODOIST_PROJECT_ID=       # Todoist project ID for content tasks
 TODOIST_SECTION_ID=       # Todoist section ID (optional)
 ```
 
 ## Competitors to Track
 
-Edit this list to match your niche. The default list is for the AI tools / coding / indie hacking space:
+Edit the competitor list to match the target niche. See [competitors.md](competitors.md) for the default list of AI/coding/indie hacking creators.
 
-| Creator | YouTube Channel | X Handle |
-|---|---|---|
-| Alex Finn | @alexfinndev | @alexfinndev |
-| NoCode MBA | @nocodemba | @nocodemba |
-| Drake Surach | Search "Drake Surach AI" | @drakesurach |
-| Matt Berman | @MattVidPro | @mattberman_ |
-| Cole Medin | @ColeMedin | @ColeMedin |
-| Nick Dobos | @NickDobos | @NickDobos |
-| McKay Wrigley | @McKayWrigley | @mckaywrigley |
-| Greg Isenberg | @GregIsenberg | @gregisenberg |
-| Pieter Levels | @levelsio | @levelsio |
-| Andrej Karpathy | @AndrejKarpathy | @karpathy |
-| Riley Brown | @rileybrown_ai | @rileybrown_ai |
-| Nick St. Pierre | Search "Nick St Pierre AI" | @nickstPierre |
-| Ammaar Reshi | @ammaar | @ammaar |
-| David Shapiro | @DavidShapiroAI | @DavidShapiroAI |
-| Sam Witteveen | @samwitteveenai | @samwitteveen |
-| The AI Advantage | @TheAIAdvantage | @AI_Advantage |
-| Fireship | @Fireship | @fireship_dev |
-| NetworkChuck | @NetworkChuck | @NetworkChuck |
-| Tina Huang | @TinaHuang1 | @_tinahuang |
-| All About AI | @AllAboutAI | @allabtai |
-| Unconventional Coding | @UnconventionalCoding | — |
-| Logan Kilpatrick | — | @OfficialLoganK |
+The competitor list should be a markdown table with columns: Creator, YouTube Channel, X Handle. The more targeted the list, the better the topic recommendations.
 
-Add your own niche-specific creators to this table. The more targeted your list, the better the topic recommendations.
+## Channel Profile
 
-## Your Channel Profile
-
-Update this section to reflect your channel before running:
+Update this section with the target channel's details before running:
 
 ```
-Channel: YOUR_YOUTUBE_HANDLE
-Subscribers: X
+Channel: YOUTUBE_HANDLE
+Subscribers: COUNT
 Niche: [e.g. AI tools, SaaS, coding tutorials, crypto]
 Top performing content: [e.g. tool comparisons, hands-on builds, tutorials]
 Style: [e.g. casual, technical, documentary]
-X handle: YOUR_X_HANDLE
-X followers: X
+X handle: X_HANDLE
+X followers: COUNT
 ```
 
-The agent uses this profile when writing scripts to make sure the angle matches YOUR voice and competitive position — not a generic creator.
+The agent uses this profile to match the creator's voice and competitive position when writing scripts.
 
 ---
 
@@ -81,13 +56,15 @@ Extract: video title, view count, publish date, URL. **Only include videos publi
 
 Pick the 1-2 highest-view videos per creator. If a creator posted nothing in the last 7 days, skip them.
 
+**Validation**: Confirm at least 1 competitor returned results. If all fetches fail, log the error to `./state/errors.json` and halt — downstream steps depend on this data.
+
 ## Step 2 — X Research (last 7 days, X API only)
 
 **Use the X API directly. Do NOT use web_search for X data — it returns unreliable results.**
 
 ```bash
-# Broad topic sweep — customize these keywords for your niche
-curl -s -X GET "https://api.twitter.com/2/tweets/search/recent?query=YOUR_KEYWORD_1%20OR%20YOUR_KEYWORD_2%20OR%20YOUR_KEYWORD_3&max_results=50&tweet.fields=public_metrics,created_at,author_id&sort_order=relevancy" \
+# Broad topic sweep — customize keywords for the target niche
+curl -s -X GET "https://api.twitter.com/2/tweets/search/recent?query=KEYWORD_1%20OR%20KEYWORD_2%20OR%20KEYWORD_3&max_results=50&tweet.fields=public_metrics,created_at,author_id&sort_order=relevancy" \
   -H "Authorization: Bearer $X_BEARER_TOKEN"
 
 # Per-creator lookup
@@ -97,12 +74,14 @@ curl -s -X GET "https://api.twitter.com/2/tweets/search/recent?query=from%3A{han
 
 Pull top posts by likes. Note topic, engagement, and why it performed.
 
+**Validation**: Check HTTP status on each API call. If `$X_BEARER_TOKEN` is missing or the API returns 401/403, halt with an error — do not proceed with partial X data.
+
 ## Step 3 — Identify Top 3 Topics
 
 After pulling YouTube + X data, identify the 3 topics with the most engagement this week. For each:
 - What is the specific angle?
 - Why is it performing? (novelty, controversy, tutorial demand)
-- What's YOUR unique version? (what do you have that they don't — access, receipts, live builds, real numbers)
+- What is the creator's unique version? (what do they have that competitors don't — access, receipts, live builds, real numbers)
 
 Write to a local state file for handoff to downstream steps:
 
@@ -121,12 +100,12 @@ print("Written")
 PYEOF
 ```
 
-## Step 4 — Load Your Voice (MANDATORY before writing anything)
+## Step 4 — Load Creator Voice (MANDATORY before writing anything)
 
 Before writing a single word:
 
-1. Read your voice/style guide (a SKILL.md or markdown file describing your tone, vocabulary, sentence structure, hooks, and what you never do)
-2. Pull your swipe files — examples of your best performing content
+1. Read the creator's voice/style guide (a SKILL.md or markdown file describing tone, vocabulary, sentence structure, hooks, and what to avoid)
+2. Pull swipe files — examples of the creator's best performing content
 
 ```bash
 # If stored in Notion:
@@ -135,7 +114,7 @@ curl -s "https://api.notion.com/v1/blocks/$NOTION_SWIPE_FILE_ID/children" \
   -H "Notion-Version: 2022-06-28"
 ```
 
-Apply hook patterns and structural patterns from the swipe files. If you skip this step, the scripts will sound generic — the whole point of this pipeline is content that sounds like you, not like an AI wrote it.
+Apply hook patterns and structural patterns from the swipe files. Skipping this step produces generic scripts — the pipeline's value is content that matches the creator's voice.
 
 ## Step 5 — Write Video Scripts in Notion (3 scripts)
 
@@ -144,11 +123,11 @@ For each of the 3 topics, create a Notion page under `$NOTION_SCRIPTS_PARENT_ID`
 **Script page structure:**
 - **Date + Why Now** — today's date, why this topic is hot this specific week
 - **Title** — punchy, search-optimized YouTube title
-- **Hook (first 30 seconds)** — must match a pattern from your swipe files. Never generic.
+- **Hook (first 30 seconds)** — must match a pattern from the swipe files. Never generic.
 - **Outline** — 6-8 bullet points (talking points, not word-for-word)
 - **CTA** — what to say at the end
 - **Thumbnail concept** — one sentence
-- **Why it'll perform** — your unique angle vs the competitor version
+- **Why it'll perform** — the creator's unique angle vs the competitor version
 - **Original inspiration** — embed the competitor video/tweet that sparked the idea
 
 ### Embedding Links (MANDATORY for tweets and YouTube links)
@@ -181,37 +160,21 @@ curl -s -X POST "https://api.notion.com/v1/pages" \
 
 Save the returned page ID for each script.
 
+**Validation**: Verify each Notion API response returns a valid page `id`. Save all IDs to `./state/script-ids.json` immediately — if the session dies mid-run, completed scripts are recoverable.
+
 ## Step 6 — Write X Article Draft (ONE only — best topic)
 
-Pick the ONE topic with the most depth, strongest opinion, or clearest how-to that reads well as a standalone post. Ask: "could someone learn something real just from reading this?" If yes, that's the one.
+Pick the ONE topic with the most depth, strongest opinion, or clearest how-to. The test: "could someone learn something real just from reading this?"
 
-### X Format Rules (no exceptions):
-- **NEVER write a thread** — one post only, always
-- **NEVER use hashtags**
-- **NEVER add links in the body**
-- Write in your authentic voice — match your swipe files exactly
-- No corporate language, no hedging, no AI slop phrases
-
-### X Article Format:
-Long-form post — **no character limit** on X articles. Write as long as it takes to do the topic justice.
-- Hook first line — make someone stop scrolling
-- Multiple short paragraphs, each its own line break
-- Technical but readable — explain the thing properly
-- Real numbers, real examples, real context
-- Punchy one-line closer
-
-### Quality Rules:
-- **No artificial length caps** — stop when you've said everything worth saying
-- **Go deep technically** — explain how it actually works
-- **Never "here's how" without actually explaining how**
-- **Minimum 800 characters** — if shorter, you haven't said enough
-- **Teach something concrete** — reader should know something they didn't before
+### X Article Rules:
+- **Single long-form post** — never a thread, never hashtags, never links in the body
+- **Match the creator's voice** from the swipe files exactly — no corporate language or hedging
+- **Hook first line**, short paragraphs, technical but readable, real numbers/examples
+- **Minimum 800 characters** — go deep technically, teach something concrete, punchy closer
 
 ### Paid Tier Suggestion (optional)
 
-If you have a paid subscription tier, add a 💰 callout at the bottom of each script page suggesting what to put behind the paywall for that topic.
-
-The rule: 99% is free (the concept, the explanation, the how-to). Paid = the actual artifact (the file, template, config, exact prompt, the thing they'd spend hours building themselves).
+If the creator has a paid subscription tier, add a callout at the bottom of each script page suggesting what to put behind the paywall. Rule: 99% is free (concept, explanation, how-to). Paid = the actual artifact (file, template, config, exact prompt).
 
 ### Create X article as child page under the chosen script page:
 
@@ -275,16 +238,16 @@ nothing posted. x article ready for review.
 ## Rules
 
 - **7 days max** — nothing older. Trending content is perishable.
-- **X API only** — never web_search for X/Twitter data.
-- **Load your voice before writing** — every single run, no exceptions.
+- **X API only** — never use web_search for X/Twitter data.
+- **Load creator voice before writing** — every single run, no exceptions.
 - **Embed tweets and YouTube links** — never raw URLs in Notion.
-- **NEVER write a thread** — one X post only, always.
-- **NEVER post to X directly** — Notion drafts only. Human reviews and approves.
+- **Never write a thread** — one X post only, always.
+- **Never post to X directly** — Notion drafts only. Human reviews and approves.
 - **Max 3 topics per run** — quality over quantity.
 - **One X article draft** — pick the best topic, write one post.
 - **Save script IDs to state file** before posting to Discord — ensures output is recoverable if the session dies.
-- **ONE message to Discord** — combine all output into a single message.
-- **10 minute hard limit** — if not done in 10 minutes, post whatever you have and stop.
+- **One message to Discord** — combine all output into a single message.
+- **10 minute hard limit** — if not done in 10 minutes, post whatever is completed and stop.
 
 ## Running as a Cron
 
@@ -307,10 +270,12 @@ This skill is designed to run daily via a cron job. Example OpenClaw cron config
 
 ```
 competitor-content-intel/
-├── SKILL.md          ← this file
+├── SKILL.md            ← this file
+├── competitors.md      ← editable competitor list (YouTube + X handles)
 └── state/
     ├── trending-topics.json   ← output from Step 3, input to content-factory
-    └── script-ids.json        ← Notion page IDs written after Step 5
+    ├── script-ids.json        ← Notion page IDs written after Step 5
+    └── errors.json            ← logged errors from failed API calls
 ```
 
-The `state/trending-topics.json` file is designed to be consumed by a downstream content-factory skill or cron if you want to chain pipelines.
+The `state/trending-topics.json` file is designed to be consumed by a downstream content-factory skill or cron for chaining pipelines.
